@@ -72,6 +72,37 @@ class BM25Index:
         self._corpus_tokens.append(doc_tokens)
         self._update_stats_add(doc_tokens)
 
+    def add_documents(self, documents: list[dict[str, Any]]) -> None:
+        """Add several documents to the index.
+
+        All documents are checked first, so none are added if one is invalid.
+
+        Args:
+            documents: Dictionaries with the text to index under
+                ``"content"``.
+
+        Raises:
+            TypeError: If ``documents`` is not a list of dictionaries or a
+                document's content is not a string.
+            ValueError: If ``"content"`` is missing.
+        """
+        if not isinstance(documents, list):
+            raise TypeError("Documents must be a list of dictionaries.")
+        for i, document in enumerate(documents):
+            if not isinstance(document, dict):
+                raise TypeError(f"Document at index {i} must be a dictionary.")
+            if "content" not in document:
+                raise ValueError(
+                    f"Document at index {i} must contain a 'content' key."
+                )
+            if not isinstance(document["content"], str):
+                raise TypeError(
+                    f"Document 'content' at index {i} must be a string."
+                )
+
+        for document in documents:
+            self.add_document(document)
+
     def search(
         self,
         query_text: str,
