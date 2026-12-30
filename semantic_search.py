@@ -23,7 +23,7 @@ if __name__ == "__main__":
         text_vector.add_vector(embedding, {"content": chunk})
 
     # 4. Generate embedding for the user query
-    user_query = "What were the main achievements of the engineering department last year ?"
+    user_query = "What happende with incident INC-2023-Q4-011 ?"
     user_query_embedding = voyage.generate_embedding(user_query)
 
     # 5. Search the text vectors and return the 2 most relevant 
