@@ -16,14 +16,15 @@ class VectorIndex:
     def __init__(
         self,
         distance_metric: str = "cosine",
-        embedding_fn: Callable[[str], list[float]] | None = None,
+        embedding_fn: Callable[[Any], Any] | None = None,
     ) -> None:
         """Create an empty index.
 
         Args:
             distance_metric: ``"cosine"`` or ``"euclidean"``.
-            embedding_fn: Function that turns a text into a vector. Only
-                needed for ``add_document`` and for searching with a string.
+            embedding_fn: Function that turns a text into a vector, and a list
+                of texts into a list of vectors. Not needed if you only use
+                ``add_vector`` and search with vectors.
 
         Raises:
             ValueError: If ``distance_metric`` is not supported.
@@ -66,6 +67,54 @@ class VectorIndex:
 
         vector = self._embedding_fn(content)
         self.add_vector(vector=vector, document=document)
+
+    def add_documents(self, documents: list[dict[str, Any]]) -> None:
+        """Embed several documents in one call and add them to the index.
+
+        Calling the embedding function once, instead of once per document,
+        helps to avoid API rate limits.
+
+        Args:
+            documents: Dictionaries with the text to embed under
+                ``"content"``.
+
+        Raises:
+            TypeError: If ``documents`` is not a list of dictionaries or a
+                document's content is not a string.
+            ValueError: If there is no embedding function, ``"content"`` is
+                missing, the embedding function returns the wrong number of
+                vectors, or a vector dimension does not match the index.
+        """
+        if not self._embedding_fn:
+            raise ValueError(
+                "Embedding function not provided during initialization."
+            )
+        if not isinstance(documents, list):
+            raise TypeError("Documents must be a list of dictionaries.")
+        for i, document in enumerate(documents):
+            if not isinstance(document, dict):
+                raise TypeError(f"Document at index {i} must be a dictionary.")
+            if "content" not in document:
+                raise ValueError(
+                    f"Document at index {i} must contain a 'content' key."
+                )
+            if not isinstance(document["content"], str):
+                raise TypeError(
+                    f"Document 'content' at index {i} must be a string."
+                )
+        if not documents:
+            return
+
+        vectors = self._embedding_fn(
+            [document["content"] for document in documents]
+        )
+        if len(vectors) != len(documents):
+            raise ValueError(
+                f"Expected {len(documents)} vectors, got {len(vectors)}"
+            )
+
+        for vector, document in zip(vectors, documents):
+            self.add_vector(vector=vector, document=document)
 
     def add_vector(self, vector: list[float], document: dict[str, Any]) -> None:
         """Add an already computed vector and its document to the index.
