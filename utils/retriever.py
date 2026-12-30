@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+from collections.abc import Callable
 from typing import Any, Protocol
 
 
@@ -31,15 +33,23 @@ class Retriever:
     Every index is searched with the same query, and the results are merged
     with Reciprocal Rank Fusion (RRF). RRF only uses each document's rank, so
     indexes with different score scales, such as ``VectorIndex`` and
-    ``BM25Index``, can be combined.
+    ``BM25Index``, can be combined. The merged results can then be reordered by
+    an optional reranker.
     """
 
-    def __init__(self, *indexes: SearchIndex) -> None:
+    def __init__(
+        self,
+        *indexes: SearchIndex,
+        reranker_fn: Callable[[list[dict[str, Any]], str, int], list[str]]
+        | None = None,
+    ) -> None:
         """Create a retriever.
 
         Args:
             *indexes: The indexes to search. Add documents through the
                 retriever, so that every index holds the same ones.
+            reranker_fn: Function that takes the merged documents, the query
+                and ``k``, and returns document ids, most relevant first.
 
         Raises:
             ValueError: If no index is given.
@@ -47,6 +57,7 @@ class Retriever:
         if len(indexes) == 0:
             raise ValueError("At least one index must be provided")
         self._indexes = list(indexes)
+        self._reranker_fn = reranker_fn
 
     def add_document(self, document: dict[str, Any]) -> None:
         """Add a document to every index.
@@ -80,6 +91,9 @@ class Retriever:
         added up. Results are matched by object identity, so every index must
         hold the same dictionary objects.
 
+        With a reranker, the top ``k`` merged documents are then reordered.
+        Documents without an ``"id"`` key are given one first.
+
         Args:
             query_text: The query text.
             k: Maximum number of results to return.
@@ -89,7 +103,9 @@ class Retriever:
         Returns:
             Up to ``k`` ``(document, score)`` pairs, best match first. Unlike
             the scores of the individual indexes, a higher score means a
-            better match.
+            better match. With a reranker, the order is the reranker's, and
+            the scores are still the RRF scores. Documents the reranker leaves
+            out are not returned.
 
         Raises:
             TypeError: If ``query_text`` is not a string.
@@ -117,4 +133,24 @@ class Retriever:
         ]
         merged.sort(key=lambda item: item[1], reverse=True)
 
-        return merged[:k]
+        results = merged[:k]
+        if self._reranker_fn is None or not results:
+            return results
+        return self._rerank(results, query_text, k)
+
+    def _rerank(
+        self, results: list[tuple[dict[str, Any], float]], query_text: str, k: int
+    ) -> list[tuple[dict[str, Any], float]]:
+        """Reorder results with the reranker, ignoring unknown or repeated ids."""
+        for document, _ in results:
+            document.setdefault("id", uuid.uuid4().hex[:8])
+
+        results_by_id = {document["id"]: (document, score) for document, score in results}
+        documents = [document for document, _ in results]
+        reranked_ids = self._reranker_fn(documents, query_text, k)
+
+        return [
+            results_by_id.pop(doc_id)
+            for doc_id in reranked_ids
+            if doc_id in results_by_id
+        ]
